@@ -1,0 +1,197 @@
+<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Franka 机械臂抓放红色方块</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f8;color:#24384a;font:16px/1.85 system-ui,"Noto Sans CJK SC",sans-serif}
+main{max-width:1020px;margin:auto;padding:32px 24px 56px}
+header{padding:30px 36px;background:#102e42;border-radius:18px;color:#fff}
+header span{letter-spacing:.17em;font-weight:600;font-size:13px;color:#94e8d9}
+h1,h2{margin:0;line-height:1.4}h1{font-size:clamp(25px,4vw,35px);margin-top:7px}
+nav{display:flex;gap:9px;flex-wrap:wrap;margin-top:20px}
+nav a{font-size:14px;color:white;padding:4px 13px;text-decoration:none;border:1px solid #698493;border-radius:20px}
+nav a:hover,nav a:focus{background:#276a73}
+section{margin-top:18px;background:white;border:1px solid #e0e8ed;border-radius:16px;padding:25px 36px;scroll-margin-top:16px}
+h2{font-size:23px;color:#132e44;margin-bottom:15px}
+h2 small{font-size:14px;font-weight:600;color:#00786d;letter-spacing:.04em;vertical-align:3px;margin-right:14px}
+a{color:#006a6c;text-underline-offset:4px}strong{color:#11575a}
+p{margin:11px 0}section>:last-child{margin-bottom:0}
+ul,ol{padding-left:25px;margin:8px 0}li{padding:3px 0 3px 3px}li::marker{color:#00776e;font-weight:600}
+img{display:block;width:100%;height:auto;border-radius:10px}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:16px 0}
+th,td{padding:10px 13px;border-bottom:1px solid #dfe8ed;text-align:left}
+th{background:#eaf3f3;color:#20535b;font-weight:600}
+td:first-child{font-weight:600;min-width:8em}
+#movies td:nth-child(2){white-space:nowrap}
+#movies td a{display:inline-block;background:#e4f4f2;border-radius:6px;padding:0 9px;text-decoration:none;font-weight:650}
+#movies td a:hover{background:#b9e5de}
+code{background:#f0f5f7;padding:2px 5px;border-radius:4px;font:14px/1.65 monospace}
+pre{background:#132e44;padding:16px;border-radius:9px;overflow-x:auto;color:#f6fafc}
+pre code{background:none;padding:0}
+.scroll{overflow-x:auto}
+@media(max-width:650px){body{font-size:15px}main{padding:12px}header,section{padding:20px 16px}h2{font-size:20px}td,th{padding:7px}table{min-width:475px}}
+@media print{body{background:white;font-size:12px}header{background:white;color:black;padding:10px}nav{display:none}section{padding:10px;border:0}h2{break-after:avoid}img,pre,tr{break-inside:avoid}pre{white-space:pre-wrap;color:black}}
+</style><body><main><header><span>MUJOCO　/　FRANKA PANDA　/　PPO</span><h1>Franka 机械臂抓放红色方块</h1><nav><a href="#task">任务描述</a><a href="#scene">场景描述</a><a href="#result">如何判定一局结果</a><a href="#movies">三视角演示</a><a href="#install">安装和自检</a><a href="#training">重新训练</a><a href="#inference">独立推理</a></nav></header><section id="task"><h2><small>01</small>任务描述</h2><p>在 MuJoCo 仿真中，机械臂要从五个颜色不同的方块中找到<strong>红色方块</strong>，用双指夹稳、提起，移到青蓝色方桶上方再松爪。完整任务限时 <strong>15 秒</strong>，红块落入桶内并稳定停留 <strong>0.4 秒</strong>才算成功。</p>
+<p>每局开始时，红块与桶壁的距离不同。策略需要根据夹爪是否有足够的操作空间选择动作。</p>
+<ul>
+<li><strong>空间充足时直接抓取。</strong> 从上方接近红块，调整夹爪方向，让红块位于两指之间。夹稳后提起并移向桶口，尽量不碰桶和其他方块。</li>
+<li><strong>红块贴桶时先腾出空间。</strong> 如果桶壁妨碍夹爪下降，先轻推桶，让红块留在原处。桶移动后，机械臂要对准桶的新位置完成投放。推桶是受奖励引导的可选动作，成功判定不要求每局都推桶。</li>
+</ul>
+</section><section id="scene"><h2><small>02</small>场景描述</h2><p><img src="%E9%A1%B9%E7%9B%AE/%E5%9C%BA%E6%99%AF%E9%A2%84%E8%A7%88.jpg" alt="三视角开局画面。左侧为机械臂和工作台全景，右上为腕部相机，右下为固定桌面相机。" /></p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>场景元素</th>
+<th>布置与作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>机械臂</td>
+<td>一台 Franka Emika Panda 七轴机械臂固定在桌面一侧，末端为平行双指夹爪。两个指尖分别测量接触力，并根据指腹标称面积估算压强。</td>
+</tr>
+<tr>
+<td>工作台</td>
+<td>桌面长 110 cm、宽 100 cm，以桌面为高度零点。方块和桶放在机械臂前方的可达区域。</td>
+</tr>
+<tr>
+<td>方块</td>
+<td>五个边长 4 cm 的立方体。红色是唯一目标，蓝、绿、黄、紫四块用于干扰识别和抓取。</td>
+</tr>
+<tr>
+<td>目标桶</td>
+<td>青蓝色开口方桶，外尺寸为 20 × 20 × 12 cm，内侧开口为 18 × 18 cm，质量 320 g。桶未固定，受到接触力时可以滑动、转动或倾倒。</td>
+</tr>
+<tr>
+<td>摄像头</td>
+<td>桌面相机从斜上方观察方块和桶的相对位置，腕部相机随夹爪运动，观察指尖附近的抓取过程。另设第三视角展示机械臂全身动作。</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>每局如何变化</strong></p>
+<p>完整任务会重新采样五个方块和桶的位置与水平朝向。采样时检查机械臂可达范围、桌边余量和物体间距。训练初期先缩小红块活动范围，再逐步扩展到整个可达区域。最终关卡约有 45% 的开局会专门把红块放在桶的一侧，采样间隙为 3–22 mm。实际能否获得推桶奖励还要根据物体稳定后的间隙和接触情况判定。</p>
+<p><strong>策略能看到什么</strong></p>
+<p>PPO 策略接收桌面和腕部两路 256 × 256 彩色图像，以及关节位置和速度、夹爪中心位置、上一动作、夹爪开合状态和双指压强。第三视角仅用于展示。策略不直接读取红块或桶的真实坐标。</p>
+</section><section id="result"><h2><small>03</small>如何判定一局结果</h2><p>完整任务对应训练课程的第 6 阶段，命令行参数为 <code>--stage 12</code>。控制频率是 20 Hz。</p>
+<ol>
+<li><strong>夹稳并提起。</strong> 两指与红块的接触力各超过 0.3 N，夹距在 2.9–6.1 cm 之间，夹爪中心距红块中心小于 4.5 cm，连续保持 4 个控制步。保持抓取，将红块中心抬到距桌面超过 15 cm 的高度。</li>
+<li><strong>对准并释放。</strong> 把红块移动到桶口上方，在桶的局部坐标系中对准开口，再张开夹爪。仅经过桶口上方不计成功。</li>
+<li><strong>稳定入桶。</strong> 松爪后，红块落到桶底附近，桶保持直立，两者运动足够小，连续满足条件 8 个控制步。</li>
+</ol>
+<p><strong>失败条件</strong>包括超时、任意方块或桶出界、桶明显倾倒、误把其他颜色方块的中心抬到 7.5 cm 以上、搬运中红块掉在桶外，以及机械臂与桌面等固定物发生超过阈值的碰撞。第 1–9 关只考察抓稳和提起，成功率应与完整入桶任务分开看。第 1 关限时 7 秒，其余各关限时 15 秒。</p>
+</section><section id="movies"><h2><small>04</small>三视角演示</h2><p>六段视频使用不同的随机布局。左侧为第三视角，右上为机械臂视角，右下为桌面相机视角。三个画面同步播放。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>场景</th>
+<th>打开视频</th>
+<th>观察重点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>直接抓放</td>
+<td><a href="docs/%E4%B8%89%E8%A7%86%E8%A7%92%E8%A7%86%E9%A2%91/01.mp4">01</a> · <a href="docs/%E4%B8%89%E8%A7%86%E8%A7%92%E8%A7%86%E9%A2%91/02.mp4">02</a> · <a href="docs/%E4%B8%89%E8%A7%86%E8%A7%92%E8%A7%86%E9%A2%91/03.mp4">03</a></td>
+<td>从腕部画面观察两指如何夹住红块，再从桌面画面确认桶保持原位。</td>
+</tr>
+<tr>
+<td>贴桶抓放</td>
+<td><a href="docs/%E4%B8%89%E8%A7%86%E8%A7%92%E8%A7%86%E9%A2%91/04.mp4">04</a> · <a href="docs/%E4%B8%89%E8%A7%86%E8%A7%92%E8%A7%86%E9%A2%91/05.mp4">05</a> · <a href="docs/%E4%B8%89%E8%A7%86%E8%A7%92%E8%A7%86%E9%A2%91/06.mp4">06</a></td>
+<td>观察桶先移开、红块留在桌面原处，最后落入移动后的桶中。</td>
+</tr>
+</tbody>
+</table></div>
+<p>视频由脚本控制机械臂在仿真中完成，用于演示任务流程。展示时调整了灯光和取景。PPO 策略的成功率需要用训练得到的权重独立评估。</p>
+</section><section id="usage"><h2><small>05</small>使用项目</h2><p>进入 <a href="%E9%A1%B9%E7%9B%AE/">项目目录</a> 后，按 <a href="#install">安装、训练与推理说明</a> 操作。精简版保留了机械臂模型、训练和推理代码、<a href="%E9%A1%B9%E7%9B%AE/requirements.txt">依赖清单</a>，不含环境和检查点。没有训练权重时可以先运行 CPU 自检，或从第 1 关开始训练。</p>
+</section><section id="code"><h2><small>06</small>训练目标与代码入口</h2><p>训练使用视觉与触觉输入的 PPO。奖励依次鼓励接近、对准、双指夹稳、提起、对准桶口、松爪和稳定入桶，同时惩罚动作突变、无效推桶和失败。接近与抬升的奖励只在超过本局已有进展时发放。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>文件</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="%E9%A1%B9%E7%9B%AE/sim.py">sim.py</a> · <a href="%E9%A1%B9%E7%9B%AE/course.py">course.py</a></td>
+<td>创建桌子、机械臂、方块、桶和相机，生成每一关的随机布局。</td>
+</tr>
+<tr>
+<td><a href="%E9%A1%B9%E7%9B%AE/observations.py">observations.py</a> · <a href="%E9%A1%B9%E7%9B%AE/finger_sensors.py">finger_sensors.py</a></td>
+<td>读取本体信息与双指压强，执行末端移动、转向及夹爪指令。</td>
+</tr>
+<tr>
+<td><a href="%E9%A1%B9%E7%9B%AE/gate.py">gate.py</a> · <a href="%E9%A1%B9%E7%9B%AE/reward.py">reward.py</a> · <a href="%E9%A1%B9%E7%9B%AE/verify.py">verify.py</a></td>
+<td>判断夹爪是否需要推桶，计算奖励，检查成功与失败。</td>
+</tr>
+<tr>
+<td><a href="%E9%A1%B9%E7%9B%AE/model.py">model.py</a> · <a href="%E9%A1%B9%E7%9B%AE/train.py">train.py</a> · <a href="%E9%A1%B9%E7%9B%AE/infer.py">infer.py</a></td>
+<td>定义视觉策略，运行 PPO 训练和独立推理。</td>
+</tr>
+</tbody>
+</table></div>
+<p>贴桶开局的采样比例与推桶奖励的触发比例不同。仿真稳定后，红块与桶壁间隙须不超过 15 mm 并满足近邻条件。接触后，桶移动超过 4 cm、间隙增至至少 6.5 cm，且红块仍在原位附近、桶保持直立并位于规定区域内时，才计一次有效推桶。</p>
+<p>稳定入桶按桶自身的坐标系判断。红块中心相对桶中心的两个水平偏移量均须小于 6.1 cm，中心距桶底外表面高度为 3 ± 0.7 cm。夹爪必须处于释放状态，红块速度小于 4 cm/s，桶保持直立且运动很小。</p>
+<p>精简版随附 Panda 模型及其网格，不含训练权重、演示轨迹或 Python 环境。</p>
+</section><section id="install"><h2><small>07</small>安装和自检</h2><p>建议使用 Linux、Python 3.12，在本目录执行命令。创建环境后安装依赖。CPU 渲染需要系统 OSMesa，Ubuntu 可安装 libosmesa6。CUDA 渲染需要 NVIDIA 驱动及 EGL，使用匹配的 PyTorch 和 torchvision 版本。可先按硬件安装对应的 PyTorch，再装其余依赖。</p>
+<pre><code class="language-bash">python3 -m venv ~/.venvs/red-pick
+source ~/.venvs/red-pick/bin/activate
+python -m pip install -r requirements.txt
+python infer.py --device cpu --self-check
+</code></pre>
+<p>自检用随机参数完成双相机渲染、一次策略推理、物理步和奖励计算。成功时打印 Self-check OK、图像形状、观测维数、动作与指尖接触力。此结果仅验证运行链路。脚本按自身路径读取 Panda 资产，可从其他目录调用。</p>
+</section><section id="training"><h2><small>08</small>重新训练</h2><pre><code class="language-bash">python train.py --device cuda --output runs/fresh
+</code></pre>
+<p>从随机参数和第 1 关开始。默认 GPU 使用 40 个环境、20 个采样进程，每轮 32 步，最多 8000 轮。GPU 下若需选卡，可同时指定 CUDA_VISIBLE_DEVICES 和 MUJOCO_EGL_DEVICE_ID，例如两者均设为 0。CPU 默认 2 个环境和 1 个采样进程，速度较慢。没有 NVIDIA EGL 时，可设置 MUJOCO_GL=osmesa 使用软件渲染。仅验证训练能否启动时，可执行以下 CPU 命令。</p>
+<pre><code class="language-bash">python train.py --device cpu --envs 1 --workers 1 --rollout 2 --updates 1 --output runs/smoke
+</code></pre>
+<p>输出目录须为空或不存在。训练打印进度，保存 ppo.pt 和阶段检查点。每个 worker 的环境数相同，故 --envs 须能被 --workers 整除。若已有同架构第 2 关检查点，以下命令将迁移权重，从第 3 关开始并重新初始化优化器。也兼容此前采用五维连续输出的双指触觉版本。</p>
+<pre><code class="language-bash">python train.py --pass-level2 runs/fresh/pass_level2.pt --output runs/transfer
+</code></pre>
+</section><section id="inference"><h2><small>09</small>独立推理</h2><p>以下命令需要先训练生成或自行提供模型检查点。</p>
+<pre><code class="language-bash">python infer.py --checkpoint runs/fresh/ppo.pt --episodes 5 --device cpu
+python infer.py --checkpoint runs/fresh/ppo.pt --stage 12 --episodes 20 --seed 123 --device cuda
+</code></pre>
+<p>默认自动选择设备，默认关卡读取检查点元数据。使用确定性策略，每局打印步数和终止原因，结束后输出成功率。请选择已训练到对应关卡的权重。第 8 关另可指定 --height 25、50、75 或 100，表示机械臂初始关节角从低位到高位的插值比例。</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>内部关卡</th>
+<th>任务与成功条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>单个红块，夹稳后块中心距桌面超过 8 cm</td>
+</tr>
+<tr>
+<td>2</td>
+<td>单个红块随机位置和朝向，夹稳后块中心距桌面超过 12 cm</td>
+</tr>
+<tr>
+<td>3–7（3A–3E）</td>
+<td>增加四色干扰，逐渐扩大范围，块中心距桌面超过 12 cm</td>
+</tr>
+<tr>
+<td>8（3F）</td>
+<td>逐渐提高初始手位，块中心距桌面超过 12 cm</td>
+</tr>
+<tr>
+<td>9（3G）</td>
+<td>全高起点，块中心距桌面超过 15 cm</td>
+</tr>
+<tr>
+<td>10（阶段 4）</td>
+<td>桶从固定位置和朝向开始，练习搬运、松爪和稳定入桶</td>
+</tr>
+<tr>
+<td>11（阶段 5）</td>
+<td>桶的位置和朝向随机，红块与桶保持足够间距，练习直接抓放</td>
+</tr>
+<tr>
+<td>12（阶段 6）</td>
+<td>同时训练直接抓放和贴桶抓放，以稳定入桶为目标</td>
+</tr>
+</tbody>
+</table></div>
+<p>第 1、2 关晋级成功率分别为 90%、85%。第 3 关起，主任务达到相应标准且第 2 关复测至少 85% 才晋级。训练预算用完时不保证已通过所有关卡。</p>
+</section><section id="model"><h2><small>10</small>模型与资源</h2><p>双路 256×256 RGB 图像共享 ResNet-18。策略还读取 29 维本体、动作和触觉特征，输出 4 个连续分量及闭合、保持、张开的三选一指令。策略读取的指尖压强来自指腹与所有物体的接触。环境另行计算两指对红块的接触力，用来判定是否夹稳。训练时独立 Critic 读取 117 维特权状态。推理只执行策略分支，物体真值参与环境判定。</p>
+<p>机器人模型源自 MuJoCo Menagerie 的 <a href="https://github.com/google-deepmind/mujoco_menagerie/tree/main/franka_emika_panda">Franka Emika Panda</a>，授权见 <a href="%E9%A1%B9%E7%9B%AE/panda/LICENSE">panda/LICENSE</a>。Panda XML 和所引用网格随附。双相机与指尖传感器由程序运行时加入。</p>
+</section></main></body></html>

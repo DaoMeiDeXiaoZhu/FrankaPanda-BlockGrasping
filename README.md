@@ -1,71 +1,61 @@
-# SO-101 物块抓取与搬运
+# Franka 机械臂抓放红色方块
 
-在 Isaac Lab 中用 RSL-RL 的 PPO 算法训练 SO-101 机械臂。每回合，物块在桌面一侧随机出现。策略需要对准物块、闭合夹爪、抬起物块，再把它移到桌面另一侧的目标区域并降低高度。
+[![Franka Panda 三视角演示：直接抓放与贴桶抓放](docs/demo.webp)](https://daomeidexiaozhu.github.io/SO101-BlockGrasping/)
 
-[![SO-101 仿真演示，前半段展示并行环境，后半段切换到单环境](docs/demo.webp)](https://daomeidexiaozhu.github.io/SO101-BlockGrasping/)
+**[▶ 连续播放六段三视角演示](https://daomeidexiaozhu.github.io/SO101-BlockGrasping/)** · [直接抓放](https://daomeidexiaozhu.github.io/SO101-BlockGrasping/#01) · [贴桶抓放](https://daomeidexiaozhu.github.io/SO101-BlockGrasping/#04) · [训练与推理](项目/README.md)
 
-**[▶ 播放完整视频](https://daomeidexiaozhu.github.io/SO101-BlockGrasping/)** · [下载原片](https://daomeidexiaozhu.github.io/SO101-BlockGrasping/SO101.mp4) · 1280 × 720 · 30 fps · 5.1 秒
+演示由脚本驱动，展示任务流程。仓库沿用原名称 SO101-BlockGrasping，当前模型为 Franka Panda，仿真环境为 MuJoCo。
 
-## 策略如何完成任务
+## 任务描述
 
-| 环节 | 实现 |
-|---|---|
-| 初始化 | 在环境坐标系内随机采样物块位置，X 范围为 −0.30 至 0.30 m，Y 范围为 0.20 至 0.50 m。 |
-| 观测 | 策略读取关节状态、物块相对夹爪中心的位置、两指间距、物块高度和上一时刻的动作等信息。 |
-| 动作 | 输出 5 个机械臂关节和 1 个夹爪关节的相对位置指令，缩放系数分别为 0.10 和 0.08。 |
-| 奖励 | 分阶段鼓励靠近、夹持、抬升、朝目标移动和降低高度，同时惩罚动作变化。 |
-| 回合结束 | 达成目标、搬运途中掉落、物块越界或达到 20 秒时限时重置环境。 |
+在 MuJoCo 仿真中，机械臂要从五个颜色不同的方块中找到**红色方块**，用双指夹稳、提起，移到青蓝色方桶上方再松爪。完整任务限时 **15 秒**，红块落入桶内并稳定停留 **0.4 秒**才算成功。
 
-**怎样算成功？** 环境先记录夹持条件成立且物块底面高出桌面 3 cm 以上的时刻。此后，当物块中心的 Y 坐标距 −0.35 m 小于 5 cm，且物块底面高出桌面不足 5 cm，就触发成功判定。当前实现没有单独检查松爪后能否稳定放置，也没有要求物块落在指定的 X 坐标上。详见[终止条件](first_rl/source/first_rl/first_rl/tasks/manager_based/first_rl/mdp/terminations_cfg.py)。
+每局开始时，红块与桶壁的距离不同。策略需要根据夹爪是否有足够的操作空间选择动作。
 
-## 训练与回放
+- **空间充足时直接抓取。** 从上方接近红块，调整夹爪方向，让红块位于两指之间。夹稳后提起并移向桶口，尽量不碰桶和其他方块。
+- **红块贴桶时先腾出空间。** 如果桶壁妨碍夹爪下降，先轻推桶，让红块留在原处。桶移动后，机械臂要对准桶的新位置完成投放。推桶是受奖励引导的可选动作，成功判定不要求每局都推桶。
 
-先激活已配置 Isaac Sim、Isaac Lab 和 RSL-RL 的 Python 环境。以下命令在同一个终端依次执行。机械臂 USD 使用相对路径加载，请在 `first_rl/` 目录运行脚本。
+## 场景描述
 
-### 1. 安装任务包
+![三视角开局画面。左侧为机械臂和工作台全景，右上为腕部相机，右下为固定桌面相机。](项目/场景预览.jpg)
 
-```bash
-git clone https://github.com/DaoMeiDeXiaoZhu/SO101-BlockGrasping.git
-cd SO101-BlockGrasping/first_rl
-python -m pip install -e source/first_rl
-```
+| 场景元素 | 布置与作用 |
+| --- | --- |
+| 机械臂 | 一台 Franka Emika Panda 七轴机械臂固定在桌面一侧，末端为平行双指夹爪。两个指尖分别测量接触力，并根据指腹标称面积估算压强。 |
+| 工作台 | 桌面长 110 cm、宽 100 cm，以桌面为高度零点。方块和桶放在机械臂前方的可达区域。 |
+| 方块 | 五个边长 4 cm 的立方体。红色是唯一目标，蓝、绿、黄、紫四块用于干扰识别和抓取。 |
+| 目标桶 | 青蓝色开口方桶，外尺寸为 20 × 20 × 12 cm，内侧开口为 18 × 18 cm，质量 320 g。桶未固定，受到接触力时可以滑动、转动或倾倒。 |
+| 摄像头 | 桌面相机从斜上方观察方块和桶的相对位置，腕部相机随夹爪运动，观察指尖附近的抓取过程。另设第三视角展示机械臂全身动作。 |
 
-### 2. 并行训练
+**每局如何变化**
 
-```bash
-python scripts/rsl_rl/train.py --task FirstRL-v0 --num_envs 3000 --max_iterations 5000 --headless
-```
+完整任务会重新采样五个方块和桶的位置与水平朝向。采样时检查机械臂可达范围、桌边余量和物体间距。训练初期先缩小红块活动范围，再逐步扩展到整个可达区域。最终关卡约有 45% 的开局会专门把红块放在桶的一侧，采样间隙为 3–22 mm。实际能否获得推桶奖励还要根据物体稳定后的间隙和接触情况判定。
 
-示例使用 3,000 个并行环境，最多训练 5,000 次迭代。显存不足时可先调低 `--num_envs`。日志与检查点保存在 `logs/rsl_rl/cube_transport_task/` 下的各次运行目录中。
+**策略能看到什么**
 
-### 3. 单环境回放
+PPO 策略接收桌面和腕部两路 256 × 256 彩色图像，以及关节位置和速度、夹爪中心位置、上一动作、夹爪开合状态和双指压强。第三视角仅用于展示。策略不直接读取红块或桶的真实坐标。
 
-```bash
-python scripts/rsl_rl/play.py --task FirstRL-v0 --num_envs 1
-```
+## 如何判定一局结果
 
-仓库未附训练好的 `.pt` 权重。完成训练后，回放脚本会按配置查找检查点。要比较不同训练阶段，可在命令末尾加上 `--checkpoint` 和对应的模型文件路径。
+完整任务对应训练课程的第 6 阶段，命令行参数为 `--stage 12`。控制频率是 20 Hz。
 
-## 修改实验
+1. **夹稳并提起。** 两指与红块的接触力各超过 0.3 N，夹距在 2.9–6.1 cm 之间，夹爪中心距红块中心小于 4.5 cm，连续保持 4 个控制步。保持抓取，将红块中心抬到距桌面超过 15 cm 的高度。
+2. **对准并释放。** 把红块移动到桶口上方，在桶的局部坐标系中对准开口，再张开夹爪。仅经过桶口上方不计成功。
+3. **稳定入桶。** 松爪后，红块落到桶底附近，桶保持直立，两者运动足够小，连续满足条件 8 个控制步。
 
-| 想调整的内容 | 代码入口 |
-|---|---|
-| 任务注册、环境参数与仿真资产 | [FirstRL-v0](first_rl/source/first_rl/first_rl/tasks/__init__.py) · [环境](first_rl/source/first_rl/first_rl/tasks/manager_based/first_rl/first_rl_env_cfg.py) · [SO-101 与场景](first_rl/source/first_rl/first_rl/tasks/manager_based/first_rl/assets_cfg.py) |
-| 初始位置、策略输入与关节控制 | [重置](first_rl/source/first_rl/first_rl/tasks/manager_based/first_rl/mdp/events_cfg.py) · [观测](first_rl/source/first_rl/first_rl/tasks/manager_based/first_rl/mdp/observations_cfg.py) · [动作](first_rl/source/first_rl/first_rl/tasks/manager_based/first_rl/mdp/actions_cfg.py) |
-| 抓取和搬运奖励、PPO 超参数 | [奖励函数](first_rl/source/first_rl/first_rl/tasks/manager_based/first_rl/mdp/rewards_cfg.py) · [PPO 配置](first_rl/source/first_rl/first_rl/tasks/manager_based/first_rl/agents/rsl_rl_ppo_cfg.py) |
-| 训练与模型加载 | [train.py](first_rl/scripts/rsl_rl/train.py) · [play.py](first_rl/scripts/rsl_rl/play.py) |
+**失败条件**包括超时、任意方块或桶出界、桶明显倾倒、误把其他颜色方块的中心抬到 7.5 cm 以上、搬运中红块掉在桶外，以及机械臂与桌面等固定物发生超过阈值的碰撞。第 1–9 关只考察抓稳和提起，成功率应与完整入桶任务分开看。第 1 关限时 7 秒，其余各关限时 15 秒。
 
-## 实验记录
+## 三视角演示
 
-[实验笔记](https://www.yuque.com/shidaomeidexiaozhu/zhag2h/xy035seh8rgyho7s) · [并行训练录像](https://github.com/user-attachments/assets/44541b60-4a20-45e8-8dd7-a3102af9da5c) · [策略回放录像](https://github.com/user-attachments/assets/254551b2-1e3e-4481-b3e2-d8292123df03)
+六段视频使用不同的随机布局。左侧为第三视角，右上为机械臂视角，右下为桌面相机视角。三个画面同步播放。
 
-![训练奖励曲线（一）](https://github.com/user-attachments/assets/5a70486d-ce2f-4a75-aed9-876cc1429b59)
+| 场景 | 打开视频 | 观察重点 |
+| --- | --- | --- |
+| 直接抓放 | [01](https://daomeidexiaozhu.github.io/SO101-BlockGrasping/#01) · [02](https://daomeidexiaozhu.github.io/SO101-BlockGrasping/#02) · [03](https://daomeidexiaozhu.github.io/SO101-BlockGrasping/#03) | 从腕部画面观察两指如何夹住红块，再从桌面画面确认桶保持原位。 |
+| 贴桶抓放 | [04](https://daomeidexiaozhu.github.io/SO101-BlockGrasping/#04) · [05](https://daomeidexiaozhu.github.io/SO101-BlockGrasping/#05) · [06](https://daomeidexiaozhu.github.io/SO101-BlockGrasping/#06) | 观察桶先移开、红块留在桌面原处，最后落入移动后的桶中。 |
 
-![训练奖励曲线（二）](https://github.com/user-attachments/assets/95dba321-185c-486d-9a3f-8b532237e27f)
+视频由脚本控制机械臂在仿真中完成，用于演示任务流程。展示时调整了灯光和取景。PPO 策略的成功率需要用训练得到的权重独立评估。
 
-<details>
-<summary>查看项目结构图</summary>
+## 使用项目
 
-![项目目录与任务模块](https://github.com/user-attachments/assets/311a1e1e-5400-42ab-86d2-d974634d3789)
-
-</details>
+进入 [项目目录](项目/) 后，按 [安装、训练与推理说明](项目/README.md) 操作。精简版保留了机械臂模型、训练和推理代码、[依赖清单](项目/requirements.txt)，不含环境和检查点。没有训练权重时可以先运行 CPU 自检，或从第 1 关开始训练。
